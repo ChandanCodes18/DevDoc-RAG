@@ -16,11 +16,18 @@ function PaperclipIcon() {
   );
 }
 
-function ArrowUpIcon() {
+function SendIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 19V5" />
-      <path d="m5 12 7-7 7 7" />
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="url(#send-icon-gradient)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <defs>
+        <linearGradient id="send-icon-gradient" x1="3" y1="4" x2="21" y2="20" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#f05bdc" />
+          <stop offset="0.55" stopColor="#bf50eb" />
+          <stop offset="1" stopColor="#8282fa" />
+        </linearGradient>
+      </defs>
+      <path d="M21 3 3.5 11.1 10.2 13.6 10.8 20.5 14.2 16.4 17.2 19.2 21 3Z" />
+      <path d="m10.2 13.6 10.3-10" />
     </svg>
   );
 }
@@ -28,9 +35,8 @@ function ArrowUpIcon() {
 function MenuIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <line x1="4" y1="6" x2="20" y2="6" />
-      <line x1="4" y1="12" x2="20" y2="12" />
-      <line x1="4" y1="18" x2="20" y2="18" />
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <line x1="9" y1="3" x2="9" y2="21" />
     </svg>
   );
 }
@@ -345,6 +351,7 @@ export default function App() {
         onClose={() => setDialogConfig(null)} 
       />
 
+      <div className="workspace-shell">
       <Sidebar
         isOpen={isSidebarOpen}
         repositories={repositories}
@@ -446,7 +453,7 @@ export default function App() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span className="header-repo-pill-dot" aria-hidden="true" />
                 <span style={{ color: 'var(--text-primary)', fontWeight: '500', fontSize: '15px' }}>{activeRepo.repo_name}</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 6px', background: 'rgba(61, 130, 247, 0.1)', border: '1px solid rgba(61, 130, 247, 0.2)', borderRadius: '4px', color: 'var(--accent)', fontSize: '11px', fontWeight: '500' }}>
+                <div className="header-repo-type">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     {activeRepo.type === 'git' ? (
                       <>
@@ -501,8 +508,22 @@ export default function App() {
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             >
-              <h1 className="welcome-heading">Good evening, Developer</h1>
-              <p className="welcome-subtitle">How can I help you today?</p>
+              <div className="welcome-orb" aria-hidden="true" />
+              <h1 className="welcome-heading">Ready to explore your codebase?</h1>
+              <p className="welcome-subtitle">Ask a question, trace a flow, or find the code you need.</p>
+
+              <div className="welcome-chips">
+                {SUGGESTION_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    className="welcome-chip"
+                    onClick={() => handleChipClick(chip)}
+                    type="button"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
 
               <div className="input-bar-container" style={{ width: '100%', maxWidth: '640px', marginBottom: '24px' }}>
                 <textarea
@@ -512,7 +533,7 @@ export default function App() {
                   onChange={(e) => setInputValue(e.target.value)}
                   onKeyDown={handleKeyDown}
                   onInput={autoResize}
-                  placeholder="Ask DevDoc AI..."
+                  placeholder={activeRepo ? `Ask about ${activeRepo.repo_name}...` : 'Add a codebase to start asking questions...'}
                   disabled={isLoading}
                   rows={1}
                   aria-label="Chat input"
@@ -533,23 +554,11 @@ export default function App() {
                     type="button"
                     aria-label="Send message"
                   >
-                    <ArrowUpIcon />
+                    <SendIcon />
                   </button>
                 </div>
               </div>
 
-              <div className="welcome-chips">
-                {SUGGESTION_CHIPS.map((chip) => (
-                  <button
-                    key={chip}
-                    className="welcome-chip"
-                    onClick={() => handleChipClick(chip)}
-                    type="button"
-                  >
-                    {chip}
-                  </button>
-                ))}
-              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -631,7 +640,7 @@ export default function App() {
                     type="button"
                     aria-label="Send message"
                   >
-                    <ArrowUpIcon />
+                    <SendIcon />
                   </button>
                 </div>
               </div>
@@ -659,6 +668,7 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </div>
   );
 }

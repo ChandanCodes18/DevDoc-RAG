@@ -112,13 +112,17 @@ export default function Sidebar({
             {/* Logo */}
             <div className="sidebar-logo-container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ background: 'var(--accent)', color: '#fff', width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '6px', fontWeight: 'bold', fontSize: '15px' }}>
-                  D
-                </div>
+                <img className="sidebar-brand-orb" src="/brand-orb.png" alt="" />
                 <span style={{ fontSize: '15px', fontWeight: '600', color: 'var(--text-primary)' }}>DevDoc</span>
               </div>
               <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <CollapseIcon />
+              </button>
+            </div>
+
+            <div className="sidebar-primary-action">
+              <button className="sidebar-new-chat" onClick={onAddChat} type="button">
+                <span aria-hidden="true">＋</span> New Chat
               </button>
             </div>
 
@@ -179,7 +183,7 @@ export default function Sidebar({
                             ><TrashIcon /></div>
                           </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 6px', background: 'rgba(61, 130, 247, 0.1)', border: '1px solid rgba(61, 130, 247, 0.2)', borderRadius: '4px', color: 'var(--accent)', fontSize: '11px', fontWeight: '500' }}>
+                          <div className="repo-type">
                             {repo.type === 'git' ? <GitIcon /> : <ZipIcon />}
                             {repo.type}
                           </div>
@@ -207,14 +211,6 @@ export default function Sidebar({
               </>
             ) : (
               <div className="sidebar-body" style={{ flex: 1, overflowY: 'auto', padding: '0 16px' }}>
-                <div style={{ marginBottom: '16px' }}>
-                  <button onClick={onAddChat} style={{ width: '100%', padding: '8px 0', background: 'transparent', border: '1px dashed var(--border-dim)', borderRadius: '6px', color: 'var(--text-secondary)', fontSize: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', cursor: 'pointer', transition: 'all 0.2s' }}
-                          onMouseOver={(e) => { e.currentTarget.style.color = 'var(--text-primary)'; e.currentTarget.style.borderColor = 'var(--accent)' }}
-                          onMouseOut={(e) => { e.currentTarget.style.color = 'var(--text-secondary)'; e.currentTarget.style.borderColor = 'var(--border-dim)' }}>
-                    + New Chat
-                  </button>
-                </div>
-
                 {chats && chats.length > 0 ? chats.map((item) => {
                   const isChatActive = item.id === activeChatId;
                   return (

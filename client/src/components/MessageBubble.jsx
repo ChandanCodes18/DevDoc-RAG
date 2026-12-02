@@ -20,12 +20,6 @@ function BotGlyph({ isBlinking }) {
   );
 }
 
-function UserGlyph() {
-  return (
-    <div style={{ color: '#fff', fontSize: '10px', fontWeight: 'bold' }}>U</div>
-  );
-}
-
 function CopyIcon() {
   return (
     <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor">
@@ -53,6 +47,15 @@ function ExternalLinkIcon() {
   );
 }
 
+function FileCodeIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+    </svg>
+  );
+}
+
 function DiagramIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--accent)' }}>
@@ -62,6 +65,42 @@ function DiagramIcon() {
       <line x1="6" y1="9" x2="6" y2="21"/>
     </svg>
   );
+}
+
+function normalizePath(p) {
+  return String(p || '').trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '').toLowerCase();
+}
+
+function pathsMatch(a, b) {
+  const na = normalizePath(a);
+  const nb = normalizePath(b);
+  return Boolean(na && nb && (na === nb || na.endsWith(`/${nb}`) || nb.endsWith(`/${na}`)));
+}
+
+/**
+ * Convert `[filepath Lines X-Y]` prose citations into clickable `#cite:` markdown links
+ * without touching fenced code blocks or inline code spans.
+ */
+function linkifyInlineCitations(markdown) {
+  if (!markdown || typeof markdown !== 'string') return '';
+  const segments = markdown.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  return segments
+    .map((seg) => {
+      if (seg.startsWith('```') || seg.startsWith('`')) return seg;
+      return seg.replace(
+        /\[([^\]\n]+?)\s+Lines?\s+(\d+)(?:\s*[-–]\s*(\d+))?\](?!\()/gi,
+        (_, rawPath, sStr, eStr) => {
+          const filePath = rawPath.trim();
+          const start = parseInt(sStr, 10);
+          const end = eStr ? parseInt(eStr, 10) : start;
+          const shortName = filePath.split('/').pop();
+          const label = start === end ? `${shortName}:${start}` : `${shortName}:${start}-${end}`;
+          const payload = encodeURIComponent(JSON.stringify({ filePath, startLine: start, endLine: end }));
+          return `[${label}](#cite:${payload})`;
+        },
+      );
+    })
+    .join('');
 }
 
 /* ── Code block component with copy + view-in-panel ── */
@@ -138,7 +177,35 @@ function CodeBlock({ language, code, onShowInPanel }) {
   );
 }
 
-function makeMarkdownComponents(onShowInPanel) {
+function findMatchingCitation(target, citations = [], sources = []) {
+  const fromCitations = citations.find(
+    (c) => pathsMatch(c.filePath, target.filePath) && c.startLine <= target.endLine && c.endLine >= target.startLine,
+  );
+  if (fromCitations) return fromCitations;
+
+  const fromSources = sources.find(
+    (s) => pathsMatch(s.filePath, target.filePath) && s.startLine <= target.endLine && s.endLine >= target.startLine,
+  );
+  if (fromSources) {
+    return {
+      ...fromSources,
+      startLine: target.startLine,
+      endLine: target.endLine,
+      chunkStartLine: fromSources.startLine,
+      chunkEndLine: fromSources.endLine,
+      verified: true,
+    };
+  }
+  return {
+    filePath: target.filePath,
+    startLine: target.startLine,
+    endLine: target.endLine,
+    verified: false,
+    code: null,
+  };
+}
+
+function makeMarkdownComponents(onShowInPanel, citations, sources, onOpenCitation) {
   return {
     code({ inline, className, children, ...props }) {
       const match = /language-(\w+)/.exec(className || '');
@@ -150,12 +217,43 @@ function makeMarkdownComponents(onShowInPanel) {
       }
       return <code className={className} {...props}>{children}</code>;
     },
+    a({ href, children, ...props }) {
+      if (href && href.startsWith('#cite:')) {
+        try {
+          const parsed = JSON.parse(decodeURIComponent(href.slice('#cite:'.length)));
+          const resolved = findMatchingCitation(parsed, citations, sources);
+          const statusClass = resolved.verified ? 'verified' : 'unverified';
+          return (
+            <button
+              type="button"
+              className={`citation-pill ${statusClass}`}
+              onClick={() => onOpenCitation && onOpenCitation(resolved)}
+              title={
+                resolved.verified
+                  ? `Verified source: ${resolved.filePath} (Lines ${resolved.startLine}-${resolved.endLine})`
+                  : `Inspect ${resolved.filePath} (Lines ${resolved.startLine}-${resolved.endLine})`
+              }
+            >
+              <span className="citation-dot" aria-hidden="true" />
+              <span>{children}</span>
+            </button>
+          );
+        } catch {
+          // Fall through to standard anchor
+        }
+      }
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
+          {children}
+        </a>
+      );
+    },
   };
 }
 
-export default function MessageBubble({ message, onShowInPanel, isLatest }) {
-  const { sender, text } = message;
-  const mdComponents = makeMarkdownComponents(onShowInPanel);
+export default function MessageBubble({ message, onShowInPanel, onOpenCitation, isLatest }) {
+  const { sender, text, citations = [], sources = [], grounding = null } = message;
+  const [showSources, setShowSources] = useState(false);
 
   if (sender === 'user') {
     return (
@@ -169,8 +267,15 @@ export default function MessageBubble({ message, onShowInPanel, isLatest }) {
     );
   }
 
+  const mdComponents = makeMarkdownComponents(onShowInPanel, citations, sources, onOpenCitation);
   const textWithDiagram = text.includes("Here's how it flows:") && !text.includes('```mermaid')
       ? text + '\n\n```mermaid\nflowchart TD\nIncoming Request\n```\n' : text;
+  const preparedMarkdown = linkifyInlineCitations(textWithDiagram);
+
+  const hasGroundingUI = citations.length > 0 || sources.length > 0;
+  const verifiedCount = grounding?.verifiedCount ?? citations.filter((c) => c.verified).length;
+  const totalCitations = grounding?.totalCitations ?? citations.length;
+  const allVerified = totalCitations > 0 && verifiedCount === totalCitations;
 
   return (
     <motion.div className="message-row bot" variants={MSG_VARIANTS} initial="hidden" animate="visible" transition={MSG_TRANSITION}>
@@ -179,8 +284,81 @@ export default function MessageBubble({ message, onShowInPanel, isLatest }) {
       </div>
       <div className="bubble-bot">
         <ReactMarkdown components={mdComponents}>
-          {textWithDiagram}
+          {preparedMarkdown}
         </ReactMarkdown>
+
+        {hasGroundingUI && (
+          <div className="citations-strip">
+            <div className="citations-strip-header">
+              <div className="citations-strip-title">
+                {totalCitations > 0 && (
+                  <span className={`grounding-badge ${allVerified ? 'verified' : 'partial'}`}>
+                    <span className="citation-dot" aria-hidden="true" />
+                    {verifiedCount}/{totalCitations} citations verified
+                  </span>
+                )}
+                {sources.length > 0 && (
+                  <button
+                    type="button"
+                    className="sources-toggle-btn"
+                    onClick={() => setShowSources((v) => !v)}
+                  >
+                    {showSources ? 'Hide retrieved context' : `Retrieved context (${sources.length})`}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {citations.length > 0 && (
+              <div className="citations-chip-list">
+                {citations.map((cit) => {
+                  const shortFile = cit.filePath?.split('/').pop() || cit.filePath;
+                  const range = cit.startLine === cit.endLine ? `L${cit.startLine}` : `L${cit.startLine}-${cit.endLine}`;
+                  return (
+                    <button
+                      key={`${cit.id}-${cit.filePath}-${cit.startLine}`}
+                      type="button"
+                      className={`citation-card ${cit.verified ? 'verified' : 'unverified'}`}
+                      onClick={() => onOpenCitation && onOpenCitation(cit)}
+                      title={cit.claim || `${cit.filePath} (${range})`}
+                    >
+                      <FileCodeIcon />
+                      <span className="citation-card-file">{shortFile}</span>
+                      <span className="citation-card-lines">{range}</span>
+                      {cit.symbolName && <span className="citation-card-symbol">{cit.symbolName}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {showSources && sources.length > 0 && (
+              <div className="sources-drawer">
+                {sources.map((src) => (
+                  <button
+                    key={`${src.id}-${src.filePath}-${src.startLine}`}
+                    type="button"
+                    className="source-row"
+                    onClick={() =>
+                      onOpenCitation &&
+                      onOpenCitation({
+                        ...src,
+                        chunkStartLine: src.startLine,
+                        chunkEndLine: src.endLine,
+                        verified: true,
+                      })
+                    }
+                  >
+                    <span className="source-row-path">{src.filePath}</span>
+                    <span className="source-row-meta">
+                      {src.symbolName ? `${src.symbolName} · ` : ''}L{src.startLine}-{src.endLine} · {(src.similarity * 100).toFixed(0)}%
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </motion.div>
   );

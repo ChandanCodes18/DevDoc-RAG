@@ -1,4 +1,9 @@
-import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
+import { astChunkFile } from "./astChunker.js";
+import {
+  parseStructuredAnswer,
+  verifyCitations,
+  inferHighlightLanguage,
+} from "./citationUtils.js";
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
@@ -172,23 +177,22 @@ async function ingestCodeFiles(repoId, filesWithContent) {
     }
 
     try {
-      const splitter = RecursiveCharacterTextSplitter.fromLanguage(file.type, {
+      const validChunks = await astChunkFile(file.content, file.path, file.type, {
         chunkSize: 1200,
         chunkOverlap: 150,
       });
-      const rawChunks = await splitter.createDocuments([file.content]);
-      const validChunks = rawChunks.filter(
-        (chunk) => chunk.pageContent && chunk.pageContent.trim().length > 0,
-      );
 
       for (const chunk of validChunks) {
         allChunks.push({
           repoId,
           filePath: file.path,
           fileType: file.type,
-          startLine: chunk.metadata?.loc?.lines?.from || 1,
-          endLine: chunk.metadata?.loc?.lines?.to || 1,
-          content: chunk.pageContent,
+          startLine: chunk.startLine || 1,
+          endLine: chunk.endLine || 1,
+          symbolName: chunk.symbolName || null,
+          symbolType: chunk.symbolType || null,
+          parentScope: chunk.parentScope || null,
+          content: chunk.content,
         });
       }
     } catch (err) {
@@ -200,7 +204,7 @@ async function ingestCodeFiles(repoId, filesWithContent) {
     return 0;
   }
 
-  console.log(`Ingesting ${allChunks.length} chunks into vector database in batches...`);
+  console.log(`Ingesting ${allChunks.length} AST chunks into vector database in batches...`);
 
   // Batch embeddings and multi-row database inserts (50 chunks per batch)
   const BATCH_SIZE = 50;
@@ -223,7 +227,7 @@ async function ingestCodeFiles(repoId, filesWithContent) {
 
       const pOffset = params.length;
       valueClauses.push(
-        `($${pOffset + 1}, $${pOffset + 2}, $${pOffset + 3}, $${pOffset + 4}, $${pOffset + 5}, $${pOffset + 6}, $${pOffset + 7})`,
+        `($${pOffset + 1}, $${pOffset + 2}, $${pOffset + 3}, $${pOffset + 4}, $${pOffset + 5}, $${pOffset + 6}, $${pOffset + 7}, $${pOffset + 8}, $${pOffset + 9}, $${pOffset + 10})`,
       );
       params.push(
         c.repoId,
@@ -233,12 +237,15 @@ async function ingestCodeFiles(repoId, filesWithContent) {
         c.endLine,
         c.content,
         JSON.stringify(vector.slice(0, 768)),
+        c.symbolName,
+        c.symbolType,
+        c.parentScope,
       );
     });
 
     if (valueClauses.length > 0) {
       const insertQuery = `
-        INSERT INTO code_chunks (repo_id, file_path, file_extension, start_line, end_line, chunk_content, embedding)
+        INSERT INTO code_chunks (repo_id, file_path, file_extension, start_line, end_line, chunk_content, embedding, symbol_name, symbol_type, parent_scope)
         VALUES ${valueClauses.join(", ")}
       `;
       await pool.query(insertQuery, params);
@@ -329,32 +336,11 @@ app.post("/api/upload", upload.single("codeFile"), async (req, res) => {
       });
     }
 
-    const splitter = RecursiveCharacterTextSplitter.fromLanguage(language, {
-      chunkSize: 1200,
-      chunkOverlap: 150,
-    });
-    const rawChunks = await splitter.createDocuments([fileContent]);
-    const chunks = rawChunks.filter(
-      (chunk) => chunk.pageContent && chunk.pageContent.trim().length > 0,
-    );
-
-    if (chunks.length === 0) {
+    if (!fileContent || !fileContent.trim()) {
       return res.status(400).json({
         error: "File contains no parsable text chunks.",
       });
     }
-
-    // Making Embeddings
-    const embeddings = new GoogleGenerativeAIEmbeddings({
-      model: "gemini-embedding-001",
-      apiKey: process.env.GOOGLE_API_KEY,
-    });
-
-    // Extract only the strings and make an array of strings
-    var stringArr = chunks.map((doc) => doc.pageContent); // This is the extracted chunks
-
-    // Convert that array of strings into vectors using google api for embeddings
-    const vectors = await embeddings.embedDocuments(stringArr); // This has the vector embedding of chunks
 
     const repoName = "Test Repo"; // This is hard coded
     const query = "SELECT id FROM repositories WHERE repo_name = $1";
@@ -371,37 +357,20 @@ app.post("/api/upload", upload.single("codeFile"), async (req, res) => {
       repoId = insertRes.rows[0].id;
     }
 
-    // Write each chunk and its resp. vector embedding into code_chunks Table
+    const chunkCount = await ingestCodeFiles(repoId, [
+      { path: fileName, type: language, content: fileContent },
+    ]);
 
-    for (let i = 0; i < chunks.length; i++) {
-      const vector = vectors[i];
-      if (!vector || vector.length === 0) continue;
-
-      let startLine = chunks[i].metadata?.loc?.lines?.from || 1;
-      let endLine = chunks[i].metadata?.loc?.lines?.to || 1;
-      let chunkContent = chunks[i].pageContent;
-      let embeddingString = JSON.stringify(vector.slice(0, 768));
-
-      // let parameters = [repoId, fileName, language, startLine, endLine, chunkContent, embeddingString];
-      let insertQuery =
-        "INSERT INTO code_chunks (repo_id, file_path, file_extension, start_line, end_line, chunk_content, embedding) VALUES ($1, $2, $3, $4, $5, $6, $7)";
-
-      await pool.query(insertQuery, [
-        repoId,
-        fileName,
-        language,
-        startLine,
-        endLine,
-        chunkContent,
-        embeddingString,
-      ]);
+    if (chunkCount === 0) {
+      return res.status(400).json({
+        error: "File contains no parsable text chunks.",
+      });
     }
 
     return res.status(200).json({
-      fileName: fileName,
+      fileName,
       language,
-      chunkCount: chunks.length,
-      chunks,
+      chunkCount,
     });
   } catch (error) {
     return res.status(500).json({
@@ -643,7 +612,7 @@ app.post("/api/query", async (req, res) => {
     }
 
     const sqlQuery =
-      "SELECT chunk_content, file_path, start_line, end_line, (embedding <=> $1) as distance FROM code_chunks WHERE repo_id = $2 ORDER BY distance ASC LIMIT 8;";
+      "SELECT chunk_content, file_path, file_extension, start_line, end_line, symbol_name, symbol_type, parent_scope, (embedding <=> $1) as distance FROM code_chunks WHERE repo_id = $2 ORDER BY distance ASC LIMIT 8;";
 
     const searchResult = await pool.query(sqlQuery, [
       JSON.stringify(slicedVectors),
@@ -654,7 +623,18 @@ app.post("/api/query", async (req, res) => {
     let contextString = "";
 
     for (let i = 0; i < rows.length; i++) {
-      let snippetText = `File : ${rows[i].file_path} \nLines : ${rows[i].start_line} - ${rows[i].end_line} \nCode : ${rows[i].chunk_content} \n `;
+      const row = rows[i];
+      const scopeSuffix = row.parent_scope ? ` of ${row.parent_scope}` : "";
+      const symbolInfo = row.symbol_name
+        ? ` | Symbol: ${row.symbol_name} (${row.symbol_type || "block"}${scopeSuffix})`
+        : row.symbol_type
+          ? ` | Type: ${row.symbol_type}`
+          : "";
+      const numberedCode = (row.chunk_content || "")
+        .split("\n")
+        .map((line, lineIdx) => `${(row.start_line || 1) + lineIdx}: ${line}`)
+        .join("\n");
+      const snippetText = `File : ${row.file_path}${symbolInfo} \nLines : ${row.start_line} - ${row.end_line} \nCode :\n${numberedCode} \n `;
       contextString += snippetText;
     }
 
@@ -668,6 +648,7 @@ app.post("/api/query", async (req, res) => {
       model: "gemini-3.5-flash-lite",
       apiKey: process.env.GOOGLE_API_KEY,
       temperature: 0,
+      json: true,
     });
 
     const prompt = `You are DevDocs AI, an expert Senior Software Engineer and Codebase Intelligence Assistant. Your objective is to deliver deep, accurate, educational, and actionable assistance over the provided codebase.
@@ -692,7 +673,8 @@ Code Reviews & Constructive Critique:
 When asked for a code review or suggestions, evaluate edge cases, potential runtime bugs, off-by-one errors, performance bottlenecks, and code readability, offering clear, actionable recommendations.
 
 Strict Citations:
-Whenever referencing existing code from the codebase, explicitly cite the corresponding file path and line numbers using the format: [filepath Lines X-Y] (for example: "[largeelement.java Lines 3-12]").
+Whenever referencing existing code from the codebase, explicitly cite the corresponding exact file path and line numbers (using the line-numbered Code Context below) with the inline format: [filepath Lines X-Y] (for example: "[largeelement.java Lines 3-12]").
+Also include every cited claim as an entry in the JSON "citations" array using the exact file_path and integer start_line/end_line from the Code Context.
 
 Conversational Memory & Politeness:
 Use the Chat History to maintain context for multi-turn conversations and follow-up questions (e.g., "give me the code", "explain the 2nd point", "how do I run it?").
@@ -703,20 +685,77 @@ Only state "I cannot find the relevant code in the provided codebase." if the us
 
 Project File Structure Context:
 When asked to list files, describe the project structure, or find specific files, refer directly to the Project File Structure list provided below. This list represents the absolute source of truth for all files within the repository.
+
+Output Format (REQUIRED JSON):
+Respond with a valid JSON object matching this exact schema:
+{
+  "answer": "Markdown formatted response with inline [filepath Lines X-Y] citations",
+  "citations": [
+    {
+      "claim": "Concise summary of the claim supported by this snippet",
+      "file_path": "exact file path from Code Context",
+      "start_line": 1,
+      "end_line": 10
+    }
+  ]
+}
+If no specific code lines are cited (e.g., greetings or missing feature), return "citations": [].
+
 Code Context: ${contextString}
 Project File Structure: ${projectFilesString}
 Chat History:${history.map((m) => m.sender + ": " + m.text).join("\n")}
 User Question: ${ques} `;
 
     const response = await gemini.invoke(prompt);
+    const parsed = parseStructuredAnswer(response.content);
+    const { citations, sources, grounding } = verifyCitations(
+      parsed.citations,
+      parsed.answer,
+      rows,
+      projectFiles,
+    );
 
     return res.status(200).json({
-      answer: response.content,
+      answer: parsed.answer,
+      citations,
+      sources,
+      grounding,
     });
   } catch (error) {
     return res.status(500).json({
-      error,
+      error: error.message || error,
     });
+  }
+});
+
+app.get("/api/repos/:repoId/file", async (req, res) => {
+  try {
+    const repoId = parseInt(req.params.repoId, 10);
+    const filePath = req.query.path;
+    if (!repoId || !filePath) {
+      return res.status(400).json({ error: "repoId and path query param are required" });
+    }
+
+    const result = await pool.query(
+      `SELECT file_path, file_extension, start_line, end_line, chunk_content, symbol_name, symbol_type, parent_scope
+       FROM code_chunks
+       WHERE repo_id = $1 AND file_path = $2
+       ORDER BY start_line ASC;`,
+      [repoId, filePath],
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: "File chunks not found for repository" });
+    }
+
+    const chunks = result.rows;
+    return res.status(200).json({
+      filePath,
+      language: inferHighlightLanguage(filePath, chunks[0].file_extension),
+      chunks,
+    });
+  } catch (error) {
+    return res.status(500).json({ error: error.message || "Failed to load file chunks" });
   }
 });
 

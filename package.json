@@ -26,6 +26,8 @@
     "multer": "^2.2.0",
     "pg": "^8.22.0",
     "react-markdown": "^10.1.0",
+    "tree-sitter-wasms": "^0.1.13",
+    "web-tree-sitter": "^0.20.8",
     "zod": "^4.4.3"
   }
 }

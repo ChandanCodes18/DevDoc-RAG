@@ -293,14 +293,23 @@ export default function App() {
         body: JSON.stringify({
           question: trimmed,
           repoId: currentRepoId,
-          history: currentHistory, // send previous messages
+          history: currentHistory.map(({ sender, text }) => ({ sender, text })),
         }),
       });
       const data = await res.json();
       
       setMessagesByChat(prev => ({
         ...prev,
-        [currentChatId]: [...(prev[currentChatId] || []), { sender: 'bot', text: data.answer || 'No response received.' }]
+        [currentChatId]: [
+          ...(prev[currentChatId] || []),
+          {
+            sender: 'bot',
+            text: data.answer || 'No response received.',
+            citations: data.citations || [],
+            sources: data.sources || [],
+            grounding: data.grounding || null,
+          },
+        ]
       }));
 
       setChats(prev => prev.map(c => 
@@ -317,6 +326,69 @@ export default function App() {
       setIsLoading(false);
     }
   };
+
+  const handleOpenCitation = useCallback(async (citation) => {
+    if (!citation) return;
+
+    if (citation.code) {
+      setCodePanelContent({
+        language: citation.language || 'text',
+        code: citation.code,
+        filename: citation.filePath,
+        startingLineNumber: citation.chunkStartLine || citation.startLine || 1,
+        highlightStart: citation.startLine,
+        highlightEnd: citation.endLine,
+        symbolName: citation.symbolName || null,
+        symbolType: citation.symbolType || null,
+        parentScope: citation.parentScope || null,
+        verified: citation.verified ?? true,
+      });
+      setIsCodePanelOpen(true);
+      return;
+    }
+
+    if (activeRepoId && citation.filePath) {
+      try {
+        const res = await fetch(
+          `${API_URL}/api/repos/${activeRepoId}/file?path=${encodeURIComponent(citation.filePath)}`,
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const targetStart = citation.startLine || 1;
+          const matchedChunk =
+            data.chunks?.find((ch) => targetStart >= ch.start_line && targetStart <= ch.end_line) ||
+            data.chunks?.[0];
+          if (matchedChunk) {
+            setCodePanelContent({
+              language: data.language || 'text',
+              code: matchedChunk.chunk_content,
+              filename: data.filePath,
+              startingLineNumber: matchedChunk.start_line || 1,
+              highlightStart: citation.startLine,
+              highlightEnd: citation.endLine,
+              symbolName: matchedChunk.symbol_name || null,
+              symbolType: matchedChunk.symbol_type || null,
+              parentScope: matchedChunk.parent_scope || null,
+              verified: targetStart >= matchedChunk.start_line && targetStart <= matchedChunk.end_line,
+            });
+            setIsCodePanelOpen(true);
+            return;
+          }
+        }
+      } catch {
+        // Fall through to showing fallback panel message
+      }
+    }
+
+    setCodePanelContent({
+      language: citation.language || 'text',
+      code: `// Cited range ${citation.filePath} (Lines ${citation.startLine}-${citation.endLine}) could not be verified in indexed chunks.`,
+      filename: citation.filePath,
+      startingLineNumber: 1,
+      verified: false,
+    });
+    setIsCodePanelOpen(true);
+  }, [API_URL, activeRepoId]);
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -584,6 +656,7 @@ export default function App() {
                     setCodePanelContent({ language: lang, code, filename });
                     setIsCodePanelOpen(true);
                   }}
+                  onOpenCitation={handleOpenCitation}
                 />
               ))}
 
@@ -656,7 +729,7 @@ export default function App() {
           <motion.div
             className="code-panel"
             initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 380, opacity: 1 }}
+            animate={{ width: 430, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
             transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             style={{ overflow: 'hidden' }}

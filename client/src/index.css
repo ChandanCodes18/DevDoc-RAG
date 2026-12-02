@@ -901,3 +901,220 @@ body {
   .welcome-heading { font-size: 23px; }
   .input-bar-container { padding: 12px; border-radius: 15px; }
 }
+
+
+/* ─── Citations & Grounding ─────────────────────────────────── */
+.citation-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  margin: 0 2px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  vertical-align: baseline;
+  cursor: pointer;
+  border: 1px solid rgba(194, 107, 226, 0.35);
+  background: rgba(147, 79, 195, 0.14);
+  color: #e2c2ff;
+  transition: background 0.15s, border-color 0.15s, transform 0.12s;
+}
+.citation-pill:hover {
+  background: rgba(147, 79, 195, 0.28);
+  border-color: rgba(210, 146, 248, 0.65);
+  transform: translateY(-1px);
+}
+.citation-pill.unverified {
+  border-color: rgba(245, 158, 11, 0.38);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fcd34d;
+}
+
+.citation-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  flex-shrink: 0;
+}
+.citation-pill.unverified .citation-dot,
+.citation-card.unverified .citation-dot,
+.grounding-badge.partial .citation-dot {
+  background: #f59e0b;
+}
+
+.citations-strip {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.citations-strip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.citations-strip-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.grounding-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  color: #6ee7b7;
+}
+.grounding-badge.partial {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #fcd34d;
+}
+
+.sources-toggle-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(219, 197, 234, 0.14);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.sources-toggle-btn:hover {
+  color: var(--text-primary);
+  border-color: rgba(194, 107, 226, 0.4);
+  background: rgba(147, 79, 195, 0.12);
+}
+
+.citations-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.citation-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(25, 21, 32, 0.72);
+  border: 1px solid rgba(219, 197, 234, 0.14);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  max-width: 100%;
+}
+.citation-card:hover {
+  border-color: rgba(194, 107, 226, 0.5);
+  background: rgba(147, 79, 195, 0.14);
+  color: var(--text-primary);
+}
+.citation-card.unverified {
+  border-color: rgba(245, 158, 11, 0.3);
+}
+.citation-card-file {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.citation-card-lines {
+  font-family: var(--font-mono);
+  color: #d1a2fa;
+  font-size: 11px;
+}
+.citation-card-symbol {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sources-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(14, 11, 20, 0.65);
+  border: 1px solid rgba(219, 197, 234, 0.1);
+}
+
+.source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.source-row:hover {
+  background: rgba(147, 79, 195, 0.14);
+  color: var(--text-primary);
+}
+.source-row-path {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-row-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.code-panel-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(17, 13, 22, 0.85);
+}
+
+.code-panel-meta-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(219, 197, 234, 0.12);
+  color: #d6cce0;
+}

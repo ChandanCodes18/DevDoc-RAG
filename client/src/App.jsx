@@ -1,7 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import './App.css';
 import { motion, AnimatePresence } from 'framer-motion';
-import OrbVisualizer from './components/orbVisualizer';
 import Sidebar from './components/Sidebar';
 import UploadPanel from './components/UploadPanel';
 import MessageBubble from './components/MessageBubble';

@@ -148,16 +148,27 @@ function isIgnoredPath(filePath) {
   return false;
 }
 
-function getGithubHeaders() {
+function getGithubHeaders(includeAuth = true) {
   const headers = {
     "User-Agent": "DevDoc-RAG",
     Accept: "application/vnd.github.v3+json",
   };
   const token = process.env.GITHUB_TOKEN ? process.env.GITHUB_TOKEN.trim() : "";
-  if (token) {
+  if (includeAuth && token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
   return headers;
+}
+
+async function fetchGithubWithAuthFallback(url, headers) {
+  const res = await fetch(url, { headers });
+  if (res.status === 401 && headers.Authorization) {
+    console.warn("GITHUB_TOKEN rejected by GitHub (401 Bad credentials); falling back to unauthenticated request.");
+    const fallbackHeaders = getGithubHeaders(false);
+    const retryRes = await fetch(url, { headers: fallbackHeaders });
+    return { response: retryRes, headers: fallbackHeaders };
+  }
+  return { response: res, headers };
 }
 
 async function ingestCodeFiles(repoId, filesWithContent) {
@@ -439,13 +450,15 @@ app.post("/api/upload/github", async (req, res) => {
       });
     }
 
-    const headers = getGithubHeaders();
+    let headers = getGithubHeaders(true);
 
     // 1. Fetch Repository Details to get default_branch
-    const repoRes = await fetch(
+    const repoFetch = await fetchGithubWithAuthFallback(
       `https://api.github.com/repos/${githubAccount}/${projectName}`,
-      { headers },
+      headers,
     );
+    const repoRes = repoFetch.response;
+    headers = repoFetch.headers;
 
     if (!repoRes.ok) {
       const errBody = await repoRes.json().catch(() => ({}));
@@ -454,7 +467,7 @@ app.post("/api/upload/github", async (req, res) => {
       if (repoRes.status === 403 || repoRes.status === 429) {
         userFriendlyMsg = `GitHub API rate limit exceeded (${reason}). Please ensure GITHUB_TOKEN is configured in your .env or Render dashboard to enable 5,000 requests/hour.`;
       } else if (repoRes.status === 404) {
-        userFriendlyMsg = `GitHub repository "${githubAccount}/${projectName}" not found. Make sure the repository is public and the URL is correct.`;
+        userFriendlyMsg = `GitHub repository "${githubAccount}/${projectName}" not found or inaccessible. Make sure the URL is correct and (if private) your GITHUB_TOKEN has the 'repo' scope.`;
       } else if (repoRes.status === 401) {
         userFriendlyMsg = `GitHub authentication failed (${reason}). Please verify the GITHUB_TOKEN in your .env file.`;
       }
@@ -465,10 +478,12 @@ app.post("/api/upload/github", async (req, res) => {
     const default_branch = repoData.default_branch || "main";
 
     // 2. Fetch the Full Recursive File Tree
-    const treeRes = await fetch(
+    const treeFetch = await fetchGithubWithAuthFallback(
       `https://api.github.com/repos/${githubAccount}/${projectName}/git/trees/${default_branch}?recursive=1`,
-      { headers },
+      headers,
     );
+    const treeRes = treeFetch.response;
+    headers = treeFetch.headers;
 
     if (!treeRes.ok) {
       const errBody = await treeRes.json().catch(() => ({}));
@@ -508,6 +523,11 @@ app.post("/api/upload/github", async (req, res) => {
     }
 
     // 4. Download Raw Code in parallel batches (10 files concurrently)
+    const rawHeaders = { "User-Agent": "DevDoc-RAG" };
+    if (headers.Authorization) {
+      rawHeaders.Authorization = headers.Authorization;
+    }
+
     const filesWithContent = [];
     const CONCURRENCY = 10;
     for (let i = 0; i < validFiles.length; i += CONCURRENCY) {
@@ -515,8 +535,9 @@ app.post("/api/upload/github", async (req, res) => {
       const batchResults = await Promise.all(
         batch.map(async (file) => {
           try {
-            const rawUrl = `https://raw.githubusercontent.com/${githubAccount}/${projectName}/${default_branch}/${file.path}`;
-            const rawRes = await fetch(rawUrl);
+            const encodedPath = file.path.split("/").map(encodeURIComponent).join("/");
+            const rawUrl = `https://raw.githubusercontent.com/${githubAccount}/${projectName}/${encodeURIComponent(default_branch)}/${encodedPath}`;
+            const rawRes = await fetch(rawUrl, { headers: rawHeaders });
             if (!rawRes.ok) return null;
 
             const fileContent = await rawRes.text();
